@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>환율 확인</title>
+<style>
+  :root {
+    --bg: #f4f6f5; --panel: #ffffff; --ink: #17211d; --muted: #5c6a64;
+    --line: #d9e0dc; --up: #c8322b; --down: #1f5fc4; --warn: #9a5b00;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111715; --panel: #1a2220; --ink: #e8eeeb; --muted: #9aa9a3;
+      --line: #2d3835; --up: #ff7b72; --down: #7fb0ff; --warn: #f0b45a;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font-family: "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif;
+    line-height: 1.5;
+  }
+  main { max-width: 640px; margin: 0 auto; padding: 24px 16px 40px; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+  h1 { font-size: 1.375rem; margin: 0; }
+  button {
+    font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line);
+    border-radius: 8px; padding: 8px 16px; min-height: 44px; cursor: pointer;
+  }
+  button:hover { border-color: var(--muted); }
+  button:focus-visible, a:focus-visible { outline: 2px solid var(--down); outline-offset: 2px; }
+  button:disabled { opacity: .6; cursor: default; }
+  .rates { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+  .rate { padding: 20px; }
+  .rate + .rate { border-top: 1px solid var(--line); }
+  .top { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  h2 { font-size: 1rem; margin: 0; }
+  a { color: var(--muted); font-size: .875rem; }
+  .price { font-size: 2.25rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.3; margin: 4px 0; }
+  .price small { font-size: 1rem; font-weight: 400; color: var(--muted); margin-left: 4px; }
+  .detail, .status, .compare { font-size: .875rem; color: var(--muted); font-variant-numeric: tabular-nums; margin: 0; }
+  .up { color: var(--up); } .down { color: var(--down); }
+  .status.error { color: var(--warn); }
+  .compare { margin-top: 16px; padding: 0 4px; }
+  .compare strong { color: var(--ink); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>환율 확인</h1>
+    <button id="refresh" type="button">새로고침</button>
+  </header>
+
+  <div class="rates">
+    <section class="rate" id="naver">
+      <div class="top"><h2>네이버 루피아 환율</h2>
+        <a href="https://m.stock.naver.com/marketindex/exchange/FX_IDRKRW" target="_blank" rel="noopener">네이버에서 보기</a></div>
+      <p class="price"><span class="value">–</span><small>원 / 100루피아</small></p>
+      <p class="detail"></p>
+      <p class="status" role="status">불러오는 중</p>
+    </section>
+    <section class="rate" id="indodax">
+      <div class="top"><h2>INDODAX USDT</h2>
+        <a href="https://indodax.com/market/USDTIDR" target="_blank" rel="noopener">INDODAX에서 보기</a></div>
+      <p class="price"><span class="value">–</span><small>루피아</small></p>
+      <p class="detail"></p>
+      <p class="status" role="status">불러오는 중</p>
+    </section>
+    <section class="rate" id="upbit">
+      <div class="top"><h2>UPBIT USDT</h2>
+        <a href="https://upbit.com/exchange?code=CRIX.UPBIT.KRW-USDT" target="_blank" rel="noopener">UPBIT에서 보기</a></div>
+      <p class="price"><span class="value">–</span><small>원</small></p>
+      <p class="detail"></p>
+      <p class="status" role="status">불러오는 중</p>
+    </section>
+  </div>
+
+  <p class="compare" id="compare"></p>
+</main>
+
+<script>
+const NAVER_URL = 'https://m.search.naver.com/p/csearch/content/qapirender.nhn?key=calculator&pkid=141' +
+  '&q=%ED%99%98%EC%9C%A8&where=m&u1=keb&u6=standardUnit&u7=0&u3=IDR&u4=KRW&u8=down&u2=100';
+const UPBIT_URL = 'https://api.upbit.com/v1/ticker?markets=KRW-USDT';
+
+const latest = {};
+const fmt = (n, digits = 0) =>
+  n.toLocaleString('ko-KR', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+const clock = (d = new Date()) => d.toLocaleTimeString('ko-KR', { hour12: false });
+
+async function getJson(url) {
+  const res = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(10000) });
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  return res.json();
+}
+
+function changeText(diff, rate, label) {
+  const cls = diff > 0 ? 'up' : diff < 0 ? 'down' : '';
+  const sign = diff > 0 ? '+' : diff < 0 ? '−' : '';
+  return `${label} <span class="${cls}">${sign}${fmt(Math.abs(diff))} (${sign}${fmt(Math.abs(rate) * 100, 2)}%)</span>`;
+}
+
+const sources = {
+  async naver() {
+    const data = await getJson(NAVER_URL);
+    const value = Number(String(data.country[1].value).replace(/,/g, ''));
+    return { value, digits: 2, detail: '하나은행 고시 기준' };
+  },
+  // INDODAX의 ticker API는 브라우저 직접 호출(CORS)을 막으므로, 허용되는 차트 API의 마지막 종가를 쓴다.
+  async indodax() {
+    const now = Math.floor(Date.now() / 1000);
+    const rows = await getJson(
+      `https://indodax.com/tradingview/history_v2?symbol=USDTIDR&tf=15&from=${now - 86400}&to=${now}`);
+    const value = Number(rows[rows.length - 1].Close);
+    const open = Number(rows[0].Open);
+    const high = Math.max(...rows.map(r => Number(r.High)));
+    const low = Math.min(...rows.map(r => Number(r.Low)));
+    return { value, digits: 0, detail:
+      `${changeText(value - open, value / open - 1, '24시간 전보다')} · 24시간 고가 ${fmt(high)} · 저가 ${fmt(low)}` };
+  },
+  async upbit() {
+    const [t] = await getJson(UPBIT_URL);
+    const value = Number(t.trade_price);
+    return { value, digits: Number.isInteger(value) ? 0 : 1, detail:
+      `${changeText(t.signed_change_price, t.signed_change_rate, '전일보다')} · 당일 고가 ${fmt(t.high_price)} · 저가 ${fmt(t.low_price)}` };
+  },
+};
+
+async function update(name) {
+  const el = document.getElementById(name);
+  const status = el.querySelector('.status');
+  try {
+    const r = await sources[name]();
+    if (!(r.value > 0)) throw new Error('잘못된 응답');
+    latest[name] = { value: r.value, at: clock() };
+    el.querySelector('.value').textContent = fmt(r.value, r.digits);
+    el.querySelector('.detail').innerHTML = r.detail;
+    status.textContent = `${latest[name].at} 조회`;
+    status.className = 'status';
+  } catch (e) {
+    console.error(name, e);
+    status.textContent = latest[name]
+      ? `갱신하지 못했습니다. ${latest[name].at}에 조회한 값입니다.`
+      : '불러오지 못했습니다. 자동으로 다시 시도합니다.';
+    status.className = 'status error';
+  }
+  compare();
+}
+
+function compare() {
+  const { naver, indodax, upbit } = latest;
+  if (!naver || !indodax || !upbit) return;
+  const viaUsdt = upbit.value / indodax.value * 100;
+  const gap = (viaUsdt / naver.value - 1) * 100;
+  document.getElementById('compare').innerHTML =
+    `USDT 가격으로 환산하면 100루피아 = <strong>${fmt(viaUsdt, 2)}원</strong>, ` +
+    `네이버 환율보다 ${fmt(Math.abs(gap), 2)}% ${gap >= 0 ? '높음' : '낮음'}`;
+}
+
+const refreshAll = () => Promise.all(Object.keys(sources).map(update));
+
+document.getElementById('refresh').addEventListener('click', async e => {
+  e.target.disabled = true;
+  await refreshAll();
+  e.target.disabled = false;
+});
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshAll(); });
+setInterval(() => { if (!document.hidden) { update('indodax'); update('upbit'); } }, 10000);
+setInterval(() => { if (!document.hidden) update('naver'); }, 60000);
+refreshAll();
+</script>
+</body>
+</html>
