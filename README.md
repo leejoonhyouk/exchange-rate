@@ -6,6 +6,6 @@
 | --- | --- | --- |
 | 100루피아당 원화 환율 | 네이버 환율 계산기 (하나은행 고시) | 60초 |
 | USDT/IDR | INDODAX 차트 API의 마지막 체결가 | 10초 |
-| USDT/KRW | UPBIT 시세 API | 10초 |
+| USDT/KRW | UPBIT 시세 API | 15초 |
 
 네이버와 INDODAX 차트 주소는 공식 문서로 공개된 API가 아니어서, 해당 사이트가 바뀌면 `index.html`의 주소를 고쳐야 할 수 있습니다.

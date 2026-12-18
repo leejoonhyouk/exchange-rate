@@ -121,10 +121,18 @@ const sources = {
     return { value, digits: 0, detail:
       `${changeText(value - open, value / open - 1, '24시간 전보다')} · 24시간 고가 ${fmt(high)} · 저가 ${fmt(low)}` };
   },
+  // UPBIT은 브라우저 요청을 10초에 1회로 제한한다. 그 안에 다시 요청하면 직전 응답을 쓴다.
   async upbit() {
-    const [t] = await getJson(UPBIT_URL);
+    let cache = null;
+    try { cache = JSON.parse(localStorage.getItem('upbit')); } catch {}
+    if (!cache || Date.now() - cache.at > 11000) {
+      const [ticker] = await getJson(UPBIT_URL);
+      cache = { at: Date.now(), ticker };
+      try { localStorage.setItem('upbit', JSON.stringify(cache)); } catch {}
+    }
+    const t = cache.ticker;
     const value = Number(t.trade_price);
-    return { value, digits: Number.isInteger(value) ? 0 : 1, detail:
+    return { value, at: new Date(cache.at), digits: Number.isInteger(value) ? 0 : 1, detail:
       `${changeText(t.signed_change_price, t.signed_change_rate, '전일보다')} · 당일 고가 ${fmt(t.high_price)} · 저가 ${fmt(t.low_price)}` };
   },
 };
@@ -135,7 +143,7 @@ async function update(name) {
   try {
     const r = await sources[name]();
     if (!(r.value > 0)) throw new Error('잘못된 응답');
-    latest[name] = { value: r.value, at: clock() };
+    latest[name] = { value: r.value, at: clock(r.at) };
     el.querySelector('.value').textContent = fmt(r.value, r.digits);
     el.querySelector('.detail').innerHTML = r.detail;
     status.textContent = `${latest[name].at} 조회`;
@@ -168,7 +176,8 @@ document.getElementById('refresh').addEventListener('click', async e => {
   e.target.disabled = false;
 });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshAll(); });
-setInterval(() => { if (!document.hidden) { update('indodax'); update('upbit'); } }, 10000);
+setInterval(() => { if (!document.hidden) update('indodax'); }, 10000);
+setInterval(() => { if (!document.hidden) update('upbit'); }, 15000);
 setInterval(() => { if (!document.hidden) update('naver'); }, 60000);
 refreshAll();
 </script>
